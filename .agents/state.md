@@ -7,9 +7,17 @@ Providers are maintained either by hand, by a models.dev catalog mirror, or by a
 opt-in mirror of the provider's own `/v1/models`.
 
 ## Progress
-Shipped as **3.3.2**, committed at `3ce8716`, pushed to `ryan-c-official/better-custom` (new canonical origin). Tree is clean.
+Shipped as **3.3.3**, committed at `3191783`, pushed to `ryan-c-official/better-custom` (new canonical origin). Tree is clean.
 Remote: `origin` = `https://github.com/ryan-c-official/better-custom`. `dumbzombies/better-custom` archived.
 
+- **Developer-role relay guard hardened (3.3.3).** The 3.3.2 guard ran only at add/detect time.
+  `src/registration.ts` now enforces it in `toModelConfig` on every `registerProvider` call: if
+  `compat.supportsDeveloperRole === true` and the provider's `baseUrl` is not a known native
+  OpenAI endpoint, the compat block passed to the host has it coerced to `false`. The stored value
+  is unchanged (the UI still shows/edits the stored truth; a manual `true` persists but never
+  reaches the host for relay endpoints). `vibe`, `adaption-labs`, and `watsonx` in
+  `custom-providers.json` patched from `true` to `false` — they were written before the guard
+  existed. `cohere` and `freepi` were already `false`.
 - **Developer-role relay guard (3.3.2).** `probeDeveloperRole` returns `true` for any endpoint that
   answers with a `choices` array — including relay/gateway endpoints that fold `developer→system`
   before forwarding. This caused `compat.supportsDeveloperRole: true` to be written for freepi and
