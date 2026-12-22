@@ -7,8 +7,30 @@ Providers are maintained either by hand, by a models.dev catalog mirror, or by a
 opt-in mirror of the provider's own `/v1/models`.
 
 ## Progress
-Shipped as **3.3.0**, committed at `48b849f`, pushed to `fork`, installed with
-`omp plugin install ~/projects/better-custom`. Tree is clean.
+Shipped as **3.3.2**, committed at `3ce8716`, pushed to `ryan-c-official/better-custom` (new canonical origin). Tree is clean.
+Remote: `origin` = `https://github.com/ryan-c-official/better-custom`. `dumbzombies/better-custom` archived.
+
+- **Developer-role relay guard (3.3.2).** `probeDeveloperRole` returns `true` for any endpoint that
+  answers with a `choices` array — including relay/gateway endpoints that fold `developer→system`
+  before forwarding. This caused `compat.supportsDeveloperRole: true` to be written for freepi and
+  similar relays, making pi-ai send advisor prompts as `role:"developer"`. The relay's pre-1.13.0
+  version-gate bug (silently dropped system prompt) exposed the problem. Fix: after the probe
+  returns `true`, check `isKnownNativeOpenAIEndpoint(baseUrl)` (new export in `src/url.ts`). For
+  any host that is not `api.openai.com` or `*.openai.azure.com`, write `false` instead. Same guard
+  applied in both `src/flows/add.ts` (add wizard) and `src/flows/edit.ts` (detect action). The
+  detect action also shows a UI notification explaining the coercion and how to enable manually.
+  Existing `freepi` provider entry in `custom-providers.json` patched (`true` → `false`).
+
+- **Probe timeout raised (3.3.1).** `src/probe-timeout.ts` sets `MODEL_PROBE_TIMEOUT_MS ??= "15000"`
+  as the first import in `index.ts` so slow gateways (adaption: DNS 4+ s cold) don't time out.
+
+- **Endpoint sync now removes delisted models (3.3.0).** `syncFromEndpoint`
+  splices models that the mirror owns (`ownedIds`) but `/models` no longer
+  lists, so a stored list cannot accumulate stale rows. Hand-added models were
+  never owned and stay. Removal is not sticky: if the gateway lists the id
+  again, the next sync re-adds it; only `suppressed` (set by an explicit user
+  delete) is permanent. `ownedIds` is now the listing minus suppressed, not a
+  monotonically growing history.
 
 - **Endpoint sync now removes delisted models (3.3.0).** `syncFromEndpoint`
   splices models that the mirror owns (`ownedIds`) but `/models` no longer
