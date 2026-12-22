@@ -15,7 +15,7 @@ import { checkReviewItems } from "./check.ts";
 import { showWorkbench, workbenchState, type WorkbenchAction } from "../ui/workbench.ts";
 import { parseTokenInput, promptManualModels } from "../ui/prompts.ts";
 import { REASONING_LEVELS, type ReasoningCeiling } from "../types.ts";
-import { normalizeEndpoint, slugify } from "../url.ts";
+import { isKnownNativeOpenAIEndpoint, normalizeEndpoint, slugify } from "../url.ts";
 import {
 	addModelEntriesToProvider,
 	deleteProviderFlow,
@@ -337,6 +337,7 @@ async function changeDeveloperRole(ctx: CommandContext, providerId: string, dete
 	if (!choice) return;
 
 	let value = choice === "on";
+	let coerced = false;
 	if (choice === "detect") {
 		const baseUrl = typeof provider?.baseUrl === "string" ? provider.baseUrl : "";
 		const ids = (Array.isArray(provider?.models) ? provider.models : []).map(modelIdOf).filter(Boolean);
@@ -351,7 +352,13 @@ async function changeDeveloperRole(ctx: CommandContext, providerId: string, dete
 			ctx.ui.notify("The probe was inconclusive — nothing changed.", "warning");
 			return;
 		}
-		value = probed;
+		// Same relay-guard as in the add flow: only trust true for known native endpoints.
+		coerced = probed === true && !isKnownNativeOpenAIEndpoint(baseUrl);
+		value = coerced ? false : probed;
+	}
+	if (coerced && value === current) {
+		ctx.ui.notify(`Developer role for "${providerId}" is already off — endpoint looks like a relay/gateway. Enable manually if the upstream natively supports it.`, "info");
+		return;
 	}
 	if (value === current) {
 		ctx.ui.notify(`Developer role for "${providerId}" is already ${value ? "on" : "off"}.`, "info");
@@ -361,7 +368,12 @@ async function changeDeveloperRole(ctx: CommandContext, providerId: string, dete
 		p.compat = { ...(p.compat && typeof p.compat === "object" ? p.compat : {}), supportsDeveloperRole: value };
 		return true;
 	});
-	if (saved) ctx.ui.notify(`Developer role for "${providerId}" is now ${value ? "on" : "off"}.`, "info");
+	if (saved) ctx.ui.notify(
+		coerced
+			? `Developer role for "${providerId}" set to off — endpoint looks like a relay/gateway (safe default). Enable manually if the upstream natively supports it.`
+			: `Developer role for "${providerId}" is now ${value ? "on" : "off"}.`,
+		"info"
+	);
 }
 
 const API_OPTIONS: Array<{ value: ProviderApi; label: string; description: string }> = [
