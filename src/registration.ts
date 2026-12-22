@@ -49,13 +49,12 @@ function toModelConfig(provider: any, raw: any) {
 	if (!HOST_IS_OMP && model.thinkingLevelMap && typeof model.thinkingLevelMap === "object") config.thinkingLevelMap = model.thinkingLevelMap;
 	// compat is per model in the registration API; our store keeps it at
 	// provider scope, like models.json does.
-	// Enforce the relay guard: a stored supportsDeveloperRole:true is only
-	// honoured when the provider's baseUrl is a known native OpenAI endpoint.
-	// Everything else gets false regardless of what was written to disk, so
-	// a mis-detected relay never reaches the host as a developer-role sender.
+	// Belt-and-suspenders: even if a stored entry has supportsDeveloperRole:true,
+	// never pass it to the host for a non-native endpoint. The probe result
+	// written at add/re-detect time is ground truth; this catches stale data.
 	const rawCompat = model.compat ?? provider?.compat;
-	let compat = rawCompat && typeof rawCompat === "object" ? { ...rawCompat } : rawCompat;
-	if (compat && typeof compat === "object" && compat.supportsDeveloperRole === true) {
+	let compat = rawCompat;
+	if (compat && typeof compat === "object" && "supportsDeveloperRole" in compat && compat.supportsDeveloperRole === true) {
 		const baseUrl = typeof model.baseUrl === "string" ? model.baseUrl
 			: typeof provider?.baseUrl === "string" ? provider.baseUrl : "";
 		if (!isKnownNativeOpenAIEndpoint(baseUrl)) {

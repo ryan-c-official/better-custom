@@ -17,7 +17,7 @@ import { reviewChanges, reviewState, type ReviewItem } from "../ui/review.ts";
 import { markManaged } from "../modelsdev-sync.ts";
 import { checkReviewItems } from "./check.ts";
 import { findProvidersByEndpoint, persistApiKey, persistProvider } from "./shared.ts";
-import { isKnownNativeOpenAIEndpoint } from "../url.ts";
+
 
 async function pickCatalogProvider(ctx: CommandContext): Promise<ModelsDevProvider | null> {
 	ctx.ui.notify("Fetching the models.dev provider catalog ...", "info");
@@ -136,14 +136,9 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 		const overrides = new Map(ids.map((id) => [id, editedModelOptions(editorDefaults(infoById.get(id) ?? infos.get(id)!), result.edits.get(id) ?? {})]));
 		let developerRole: boolean | undefined;
 		if (!catalogProvider && (connection!.style === "openai" || connection!.style === "openai-responses")) {
+			// Probe the endpoint directly. undefined means inconclusive → buildProviderConfig
+			// defaults to false (sending "system" is accepted everywhere; "developer" is not).
 			developerRole = await probeDeveloperRole(baseUrl, resolveApiKeyForProbe(connection!.apiKey.mode, connection!.apiKey.value), chatModelCandidates(ids));
-			// A relay that folds developer→system also returns true from the probe.
-			// Only write true if the base URL looks like a known native OpenAI endpoint.
-			// For everything else, false is safe and avoids broken advisor behavior when
-			// the relay has a bug. Users can manually enable via Edit → Developer role.
-			if (developerRole === true && !isKnownNativeOpenAIEndpoint(baseUrl)) {
-				developerRole = false;
-			}
 		}
 		const provider = buildProviderConfig(connection!.style, connection!.api, baseUrl || connection!.endpoint.normalized, connection!.apiKey, ids,
 			{ reasoning: "xhigh", image: false }, undefined, infoById, developerRole, overrides);
