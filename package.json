@@ -43,11 +43,11 @@
 	],
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/real-wudaoshi/better-custom.git"
+		"url": "git+https://github.com/ryan-c-official/better-custom.git"
 	},
-	"homepage": "https://github.com/real-wudaoshi/better-custom#readme",
+	"homepage": "https://github.com/ryan-c-official/better-custom#readme",
 	"bugs": {
-		"url": "https://github.com/real-wudaoshi/better-custom/issues"
+		"url": "https://github.com/ryan-c-official/better-custom/issues"
 	},
 	"pi": {
 		"extensions": [
