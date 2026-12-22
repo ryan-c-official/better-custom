@@ -31,14 +31,6 @@ Remote: `origin` = `https://github.com/ryan-c-official/better-custom`. `dumbzomb
   again, the next sync re-adds it; only `suppressed` (set by an explicit user
   delete) is permanent. `ownedIds` is now the listing minus suppressed, not a
   monotonically growing history.
-
-- **Endpoint sync now removes delisted models (3.3.0).** `syncFromEndpoint`
-  splices models that the mirror owns (`ownedIds`) but `/models` no longer
-  lists, so a stored list cannot accumulate stale rows. Hand-added models were
-  never owned and stay. Removal is not sticky: if the gateway lists the id
-  again, the next sync re-adds it; only `suppressed` (set by an explicit user
-  delete) is permanent. `ownedIds` is now the listing minus suppressed, not a
-  monotonically growing history.
 - **Enabling the toggle seeds ownership.** Settings → **Auto-sync from
   /v1/models** calls `markEndpointManaged(providerId, storedIds)` with the
   provider's current model list, so models that vanish after enabling are
