@@ -7,25 +7,20 @@ Providers are maintained either by hand, by a models.dev catalog mirror, or by a
 opt-in mirror of the provider's own `/v1/models`.
 
 ## Progress
-Shipped as **3.3.4**, committed at `bd5adc7`, pushed to `ryan-c-official/better-custom` (new canonical origin). Tree is clean.
+Shipped as **3.3.5**, committed at `f291fcd`, pushed to `ryan-c-official/better-custom` (new canonical origin). Tree is clean.
 Remote: `origin` = `https://github.com/ryan-c-official/better-custom`. `dumbzombies/better-custom` archived.
 
-- **Developer-role: probe-only, no manual override (3.3.4).** Two-layer guarantee:
-  1. **Store = probe truth.** `add.ts` stores the raw `probeDeveloperRole` result
-     (undefined→false via `buildProviderConfig` default). No URL-whitelist coercion at write time.
-     Settings shows `On (detected)` / `Off (detected)` — read-only display, no inline editor.
-     `Re-detect role` action re-probes and writes; that is the only write path.
-  2. **Registration layer enforces it.** `registration.ts` / `toModelConfig`: if stored value is
-     `true` and the provider's baseUrl is not `api.openai.com` or `*.openai.azure.com`, the compat
-     block handed to `registerProvider` has it coerced to `false`. Belt-and-suspenders: catches
-     stale data, test tooling mistakes, or future bugs before they reach the host.
-  Live-probed all five providers: `cohere` inconclusive→`false`; `vibe`, `freepi`,
-  `adaption-labs`, `watsonx` all returned `true` from the probe (their relays forward the
-  `developer` role and return a valid completion). Stored as `true`; registered as `false` by the
-  guard. All five endpoints effectively use `role:"system"`.
-- **Developer-role relay guard (3.3.2–3.3.3).** Superseded by 3.3.4. The 3.3.2 guard ran only at
-  add/detect time and had a manual on/off bypass. 3.3.3 added a registration-layer guard but kept
-  manual override. Both superseded.
+- **Standardized on role:system (3.3.5).** `role:"developer"` is a proprietary OpenAI-only quirk
+  for o1/o3 reasoning models, not part of any open standard. The correct standard for all custom
+  providers is `role:"system"`, which every endpoint accepts. Removed `supportsDeveloperRole`
+  entirely: no probe, no store field, no guard, no UI. `buildProviderConfig` no longer takes
+  a `developerRole` param and writes no compat block for openai-style providers. Ollama detection
+  now keys solely on `supportsReasoningEffort: false` (the actually meaningful flag). All five
+  `custom-providers.json` entries had their `compat` block stripped. Relay side to be fixed
+  separately to accept and forward `role:"system"` correctly.
+  Deleted: `probeDeveloperRole` probe in `add.ts`, `reprobeAndSaveDeveloperRole` in `edit.ts`,
+  `isKnownNativeOpenAIEndpoint` in `url.ts`, registration-layer guard in `registration.ts`.
+- **Developer-role 3.3.2–3.3.4.** Superseded by 3.3.5.
 - **Developer-role relay guard (3.3.2).** `probeDeveloperRole` returns `true` for any endpoint that
   answers with a `choices` array — including relay/gateway endpoints that fold `developer→system`
   before forwarding. This caused `compat.supportsDeveloperRole: true` to be written for freepi and
