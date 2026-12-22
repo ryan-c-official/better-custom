@@ -149,9 +149,8 @@ export function buildModelEntry(
 	return entry;
 }
 
-// The ollama style leaves a compat object with BOTH flags false; every other
-// style writes only supportsDeveloperRole. Keying on compat's presence alone
-// misreads plain OpenAI-compatible providers as Ollama.
+// Ollama is identified by supportsReasoningEffort: false in its compat block.
+// supportsDeveloperRole is no longer written or read — system role is universal.
 export function providerStyleOf(provider: unknown): ProviderStyle {
 	if (!provider || typeof provider !== "object") return "openai";
 	if ("api" in provider) {
@@ -161,11 +160,7 @@ export function providerStyleOf(provider: unknown): ProviderStyle {
 	}
 	if ("compat" in provider && provider.compat && typeof provider.compat === "object") {
 		const compat = provider.compat;
-		if ("supportsDeveloperRole" in compat && "supportsReasoningEffort" in compat) {
-			const developerRole = compat.supportsDeveloperRole;
-			const reasoningEffort = compat.supportsReasoningEffort;
-			if (developerRole === false && reasoningEffort === false) return "ollama";
-		}
+		if ("supportsReasoningEffort" in compat && compat.supportsReasoningEffort === false) return "ollama";
 	}
 	return "openai";
 }
@@ -179,7 +174,6 @@ export function buildProviderConfig(
 	opts: ModelOptions,
 	ceilingOverrides?: Partial<Record<"xhigh" | "max", string>>,
 	infoById?: Map<string, ModelProbeInfo>,
-	developerRole?: boolean,
 	// Explicit per-model options from the manual-entry metadata prompts; these
 	// win over the resolved probe/rule values (contextWindow falls back to the
 	// resolved value when the user left it unset).
@@ -207,17 +201,11 @@ export function buildProviderConfig(
 	};
 
 	if (style === "ollama") {
-		config.compat = {
-			supportsDeveloperRole: false,
-			supportsReasoningEffort: false,
-		};
-	} else if (style === "openai" || style === "openai-responses") {
-		// pi-ai auto-detects developer-role support only for a handful of known
-		// providers (by id / baseUrl); everyone else gets the probed value.
-		// When the probe couldn't tell, default to false — sending "system"
-		// instead of "developer" is accepted everywhere, the reverse is not.
-		config.compat = { supportsDeveloperRole: developerRole ?? false };
+		// supportsReasoningEffort: false marks ollama so the host skips effort params.
+		// supportsDeveloperRole is not written — system role is the standard everywhere.
+		config.compat = { supportsReasoningEffort: false };
 	}
+	// openai / openai-responses: no compat block needed; system role is correct.
 
 	return config;
 }

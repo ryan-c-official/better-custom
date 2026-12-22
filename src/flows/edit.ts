@@ -1,5 +1,5 @@
 import { Key } from "../../vendor/pi-tui/index.ts";
-import { chatModelCandidates, fetchModelMetadata, probeDeveloperRole } from "model-probe";
+import { fetchModelMetadata } from "model-probe";
 import { apiKeyFromProvider, describeApiKey, parseApiKeyInput, resolveApiKeyForProbe, serializeApiKey } from "../api-key.ts";
 import { loadModelsConfig, normalizeProviderId, STORE_PATH, renameProviderApiKey, saveModelsConfig, saveProviderApiKey } from "../config.ts";
 import { describeInfo, describeStoredModel, formatCost, formatTokens } from "../format.ts";
@@ -175,7 +175,6 @@ export async function editSingleProvider(ctx: CommandContext, providerId: string
 
 export function providerConnectionDetails(providerId: string, provider: any, defaults = provider, showModels = true): DetailSection[] {
 	const api = provider.api ?? "openai-completions", defaultApi = defaults.api ?? "openai-completions";
-	const role = provider.compat?.supportsDeveloperRole === true;
 	return [{ title: "Connection", fields: [
 		{ label: "Endpoint", value: provider.baseUrl || "Not set", source: provider.baseUrl === defaults.baseUrl ? "saved" : "custom", action: "endpoint",
 			editor: { kind: "text", value: provider.baseUrl ?? "", placeholder: `${defaults.baseUrl || "Required"} · saved (default)` } },
@@ -183,7 +182,6 @@ export function providerConnectionDetails(providerId: string, provider: any, def
 			editor: { kind: "choice", value: api, choices: API_OPTIONS.map((option) => ({ value: option.value, label: `${option.label} · ${option.value === defaultApi ? "saved" : "custom"}` })) } },
 		{ label: "API key", value: describeApiKey(apiKeyFromProvider(providerId, provider)), action: "apikey",
 			editor: { kind: "text", value: "", placeholder: "Keep saved key; - removes it; $ENV_VAR / !command supported" } },
-		...(providerStyleOf(provider) === "openai" ? [{ label: "Developer role", value: role ? "On (detected)" : "Off (detected)" }] : []),
 		...(showModels ? [{ label: "Models", value: String(Array.isArray(provider.models) ? provider.models.length : 0), action: "models" }] : []),
 	] }];
 }
@@ -255,7 +253,7 @@ async function providerSettings(ctx: CommandContext, providerId: string): Promis
 				if (error) return error;
 				row.details = settingsSections(providerId, loadModelsConfig().providers?.[providerId], defaults);
 			},
-			actions: [{ id: "back", label: "Back to models" }, ...(providerStyleOf(provider) === "openai" ? [{ id: "reprobe-role", label: "Re-detect role" }] : []), { id: "sync", label: managed ? "Stop auto-sync" : "Auto-sync from /v1/models" }, { id: "rename", label: "Rename" }, { id: "delete", label: "Delete provider" }],
+			actions: [{ id: "back", label: "Back to models" }, { id: "sync", label: managed ? "Stop auto-sync" : "Auto-sync from /v1/models" }, { id: "rename", label: "Rename" }, { id: "delete", label: "Delete provider" }],
 		});
 		if (!choice || choice.action === "back") return providerId;
 		if (choice.action === "sync") {
@@ -281,8 +279,7 @@ async function providerSettings(ctx: CommandContext, providerId: string): Promis
 			}
 			continue;
 		}
-		if (choice.action === "reprobe-role") await reprobeAndSaveDeveloperRole(ctx, providerId);
-		else if (choice.action === "rename") { const renamed = await renameProvider(ctx, providerId); if (renamed) providerId = renamed; }
+		if (choice.action === "rename") { const renamed = await renameProvider(ctx, providerId); if (renamed) providerId = renamed; }
 		else if (choice.action === "delete") {
 			if (await deleteProviderFlow(ctx, providerId)) return null;
 		}
@@ -315,41 +312,6 @@ async function changeProviderApiKey(ctx: CommandContext, providerId: string) {
 		return;
 	}
 	ctx.ui.notify(next.mode === "none" ? `Removed the API key of "${providerId}".` : `Updated the API key of "${providerId}".`, "info");
-}
-
-// Probe the endpoint and write the detected developer-role support. No manual
-// on/off: the probe result is the only truth. undefined → false (safe default).
-async function reprobeAndSaveDeveloperRole(ctx: CommandContext, providerId: string) {
-	let provider: any;
-	try {
-		provider = loadModelsConfig().providers?.[providerId];
-	} catch (error) {
-		ctx.ui.notify(`Could not read ${STORE_PATH}: ${error instanceof Error ? error.message : String(error)}`, "error");
-		return;
-	}
-	const baseUrl = typeof provider?.baseUrl === "string" ? provider.baseUrl : "";
-	const ids = (Array.isArray(provider?.models) ? provider.models : []).map(modelIdOf).filter(Boolean);
-	if (!baseUrl || ids.length === 0) {
-		ctx.ui.notify("Detection needs an endpoint and at least one model.", "warning");
-		return;
-	}
-	const apiKey = apiKeyFromProvider(providerId, provider);
-	ctx.ui.notify("Probing developer-role support ...", "info");
-	const probed = await probeDeveloperRole(baseUrl, resolveApiKeyForProbe(apiKey.mode, apiKey.value), chatModelCandidates(ids));
-	if (probed === undefined) {
-		ctx.ui.notify("The probe was inconclusive — nothing changed.", "warning");
-		return;
-	}
-	const current = provider?.compat?.supportsDeveloperRole === true;
-	if (probed === current) {
-		ctx.ui.notify(`Developer role for "${providerId}" is already ${probed ? "on" : "off"} — no change.`, "info");
-		return;
-	}
-	await mutateProvider(ctx, providerId, (p) => {
-		p.compat = { ...(p.compat && typeof p.compat === "object" ? p.compat : {}), supportsDeveloperRole: probed };
-		return true;
-	});
-	ctx.ui.notify(`Developer role for "${providerId}" set to ${probed ? "on" : "off"} (detected).`, "info");
 }
 
 const API_OPTIONS: Array<{ value: ProviderApi; label: string; description: string }> = [

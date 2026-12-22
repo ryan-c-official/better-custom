@@ -24,12 +24,4 @@ export function dedupe(values: string[]): string[] {
 	return Array.from(new Set(values));
 }
 
-/** Returns true only for endpoints that natively support OpenAI's developer role.
- *  Relays and gateways that fold developer→system would also pass the probe,
- *  so we only trust the probe result for known native OpenAI endpoints. */
-export function isKnownNativeOpenAIEndpoint(baseUrl: string): boolean {
-	try {
-		const host = new URL(baseUrl).hostname.toLowerCase();
-		return host === 'api.openai.com' || host.endsWith('.openai.azure.com');
-	} catch { return false; }
-}
+

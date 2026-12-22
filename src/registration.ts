@@ -6,7 +6,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getModelLimits } from "model-probe";
 import { loadModelsConfig, onStoreSaved, storedApiKey } from "./config.ts";
 import { HOST_IS_OMP } from "./host.ts";
-import { isKnownNativeOpenAIEndpoint } from "./url.ts";
 
 let api: ExtensionAPI | undefined;
 const registered = new Set<string>();
@@ -49,18 +48,7 @@ function toModelConfig(provider: any, raw: any) {
 	if (!HOST_IS_OMP && model.thinkingLevelMap && typeof model.thinkingLevelMap === "object") config.thinkingLevelMap = model.thinkingLevelMap;
 	// compat is per model in the registration API; our store keeps it at
 	// provider scope, like models.json does.
-	// Belt-and-suspenders: even if a stored entry has supportsDeveloperRole:true,
-	// never pass it to the host for a non-native endpoint. The probe result
-	// written at add/re-detect time is ground truth; this catches stale data.
-	const rawCompat = model.compat ?? provider?.compat;
-	let compat = rawCompat;
-	if (compat && typeof compat === "object" && "supportsDeveloperRole" in compat && compat.supportsDeveloperRole === true) {
-		const baseUrl = typeof model.baseUrl === "string" ? model.baseUrl
-			: typeof provider?.baseUrl === "string" ? provider.baseUrl : "";
-		if (!isKnownNativeOpenAIEndpoint(baseUrl)) {
-			compat = { ...compat, supportsDeveloperRole: false };
-		}
-	}
+	const compat = model.compat ?? provider?.compat;
 	if (compat && typeof compat === "object") config.compat = compat;
 	if (typeof model.baseUrl === "string") config.baseUrl = model.baseUrl;
 	if (model.headers && typeof model.headers === "object") config.headers = model.headers;

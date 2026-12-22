@@ -1,6 +1,6 @@
 import { Key } from "../../vendor/pi-tui/index.ts";
 import {
-	chatModelCandidates, fetchModelMetadata, fetchModelsDevProviders, probeDeveloperRole,
+	fetchModelMetadata, fetchModelsDevProviders,
 	type ModelsDevProvider, type MetadataContext,
 } from "model-probe";
 import { resolveApiKeyForProbe } from "../api-key.ts";
@@ -134,14 +134,8 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 		if (!ids.length) continue;
 		const { infoById } = await fetchModelMetadata(ids, { ...metadataOptions(), context });
 		const overrides = new Map(ids.map((id) => [id, editedModelOptions(editorDefaults(infoById.get(id) ?? infos.get(id)!), result.edits.get(id) ?? {})]));
-		let developerRole: boolean | undefined;
-		if (!catalogProvider && (connection!.style === "openai" || connection!.style === "openai-responses")) {
-			// Probe the endpoint directly. undefined means inconclusive → buildProviderConfig
-			// defaults to false (sending "system" is accepted everywhere; "developer" is not).
-			developerRole = await probeDeveloperRole(baseUrl, resolveApiKeyForProbe(connection!.apiKey.mode, connection!.apiKey.value), chatModelCandidates(ids));
-		}
 		const provider = buildProviderConfig(connection!.style, connection!.api, baseUrl || connection!.endpoint.normalized, connection!.apiKey, ids,
-			{ reasoning: "xhigh", image: false }, undefined, infoById, developerRole, overrides);
+			{ reasoning: "xhigh", image: false }, undefined, infoById, overrides);
 		if (!(await persistProvider(ctx, connection!.providerId, provider))) return;
 		persistApiKey(ctx, connection!.providerId, connection!.apiKey, connection!.style);
 		if (catalogProvider && catalogIds.length) markManaged(connection!.providerId, catalogProvider.id, ids, catalogIds);
