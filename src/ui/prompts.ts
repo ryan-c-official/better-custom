@@ -158,7 +158,7 @@ export async function promptProviderConnection(
 	];
 	const suggestedName = () => {
 		try { return normalizeProviderId(slugify(preset?.suggestion ?? (raw ? suggestProviderId(normalizeEndpoint(raw)) : "provider"))); }
-		catch { return "custom.provider"; }
+		catch { return "provider"; }
 	};
 	while (true) {
 		const row: SelectItem = { value: "connection", label: "Connection" };

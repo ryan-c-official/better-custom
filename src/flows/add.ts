@@ -70,7 +70,7 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 			baseUrl = batch.baseUrl ?? options.baseUrl;
 			catalogIds = catalogProvider ? batch.ids : [];
 			const manual = [...manualIds].filter((id) => !batch.infoById.has(id));
-			const extra = manual.length ? await fetchModelMetadata(manual, { ...(await metadataOptions()), context }) : undefined;
+			const extra = manual.length ? await fetchModelMetadata(manual, { ...options, context }) : undefined;
 			infos = new Map([...batch.infoById, ...(extra?.infoById ?? [])]);
 			if (!infos.size) issue = "No models returned. Use Add by ID or Back.";
 		} catch (error) {

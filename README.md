@@ -48,8 +48,9 @@ Choose **+ Add provider** (or press `a`), then:
 
 - **From models.dev catalog** — pick a provider, then use the two-step wizard.
   Its model list comes from the catalog and re-syncs at every omp start.
-- **Custom endpoint** — step **1/2 Connection** edits endpoint, protocol, name and
-  key inline. **Next: add models** opens step **2/2 Models**, with **Discover**,
+- **Custom endpoint** — step **1/2 Connection** edits endpoint, protocol,
+  display name, provider ID, model sync choice (off / all / free-only) and key
+  inline. **Next: add models** opens step **2/2 Models**, with **Discover**,
   **Add by ID**, and **Back**. Space checks models, Right customizes metadata,
   and Enter creates the provider. **Back** returns to connection settings while
   preserving the key, checked models and custom metadata. Nothing is saved until
@@ -57,8 +58,9 @@ Choose **+ Add provider** (or press `a`), then:
   retry, add IDs or go Back without restarting.
 
 A custom-endpoint provider can also track its own endpoint instead of a catalog:
-Settings → **Auto-sync from /v1/models** enables that, and **Stop auto-sync**
-turns it off again.
+pick **Model sync** in step 1, or enable/disable it later in Settings. Settings
+also has **Free models only**: sync then keeps only ids with `:free` in the name,
+or a known zero price.
 
 Keys may be pasted, referenced as `$ENV_VAR`, supplied by `!command`, or left
 empty for keyless endpoints. A saved provider opens directly into its workspace.

@@ -62,7 +62,7 @@ export type ManagedProvider = {
 
 // `:free` in the id wins first: many gateways report a price for free models.
 // Zero price is only the fallback when the id says nothing.
-const isFree = (id: string, info: ModelProbeInfo | undefined) =>
+export const isFree = (id: string, info: ModelProbeInfo | undefined) =>
 	id.toLowerCase().includes(":free") || (info?.cost !== undefined && info.cost.input === 0 && info.cost.output === 0);
 
 type SyncState = { autoUpdate?: Record<string, ManagedProvider> };

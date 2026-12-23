@@ -41,14 +41,15 @@ omp 是 `~/.omp/agent/`);要共用同一份数据,设置 `PI_CODING_AGENT_DIR`�
 
 - **From models.dev catalog**：选站点后进入两步向导，模型列表来自目录，之后每次
   omp 启动都会重新同步。
-- **Custom endpoint**：**1/2 Connection** 同屏编辑端点、协议、名称和 key；选
+- **Custom endpoint**：**1/2 Connection** 同屏编辑端点、协议、显示名称、provider ID、模型同步方式(关 / 全部 / 仅免费)和 key；选
   **Next: add models** 进入 **2/2 Models**。模型页提供 **Discover / Add by ID / Back**，
   Space 勾选、右方向键编辑 metadata、Enter 创建 provider。**Back** 返回连接设置，
   保留 key、已选模型和自定义 metadata。只有确认模型页后才写文件；探测失败也留在
   模型页，可重试、手动加 ID 或返回，不用重走一遍。
 
-自定义端点的 provider 也可以不跟目录、只跟自己的端点：在 Settings 里开
-**Auto-sync from /v1/models**，关掉时选 **Stop auto-sync**。
+自定义端点的 provider 也可以不跟目录、只跟自己的端点：在第 1 步选 **Model sync**，
+或以后在 Settings 里开关。Settings 里还有 **Free models only**：只同步名字含 `:free`
+或已知价格为 0 的模型。
 
 Key 支持直接粘贴、`$ENV_VAR`、`!command`，也可以留空。保存后直接打开新 provider
 的模型工作区。手动添加是一张表单：ID、上下文、输出上限、图像和 reasoning 同时
