@@ -38,7 +38,6 @@
 		"src",
 		"vendor",
 		"README.md",
-		"README.zh-CN.md",
 		"LICENSE"
 	],
 	"repository": {

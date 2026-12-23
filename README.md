@@ -1,7 +1,5 @@
 # better-custom
 
-[中文文档](README.zh-CN.md)
-
 Add, edit and delete custom LLM providers in omp (oh-my-pi) without
 hand-editing config files. One command — `/custom-provider` — gives you the
 provider list, the model list, and everything omp needs to know about each
