@@ -1,7 +1,6 @@
 import { normalizeBaseUrl } from "model-probe";
-import type { ProviderApi } from "./types.ts";
 
-export function normalizeEndpoint(input: string, _api: ProviderApi): string {
+export function normalizeEndpoint(input: string): string {
 	return normalizeBaseUrl(input);
 }
 

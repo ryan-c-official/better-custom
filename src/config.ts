@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CodingAgent } from "./host.ts";
 import type { ModelsConfig } from "./types.ts";
@@ -58,7 +58,8 @@ export function loadAuthFile(): AuthFile {
 
 function saveAuthFile(auth: AuthFile) {
 	mkdirSync(dirname(STORE_AUTH_PATH), { recursive: true });
-	writeFileSync(STORE_AUTH_PATH, `${JSON.stringify(auth, null, 2)}\n`, "utf8");
+	writeFileSync(STORE_AUTH_PATH, `${JSON.stringify(auth, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+	chmodSync(STORE_AUTH_PATH, 0o600);
 	saveListener?.();
 }
 
@@ -124,18 +125,22 @@ export function normalizeStoreIds(): StoreMigration {
 	const providers = store.providers ?? {};
 	const renames: Array<[string, string]> = [];
 	const skipped: string[] = [];
+	const targets = new Set<string>();
 	for (const id of Object.keys(providers)) {
 		const renamed = normalizeProviderId(id);
 		if (renamed === id) continue;
-		if (providers[renamed]) { skipped.push(id); continue; }
+		// Two legacy spellings can map to one bare id ("custom.foo" and
+		// "custom-foo"); the second is skipped, never overwriting the first.
+		if (providers[renamed] || targets.has(renamed)) { skipped.push(id); continue; }
+		targets.add(renamed);
 		renames.push([id, renamed]);
 	}
 	if (renames.length === 0) return { changed: false, skipped };
 
+	const byOld = new Map(renames);
 	const rebuilt: Record<string, any> = {};
 	for (const [id, provider] of Object.entries(providers)) {
-		const hit = renames.find(([old]) => old === id);
-		rebuilt[hit ? hit[1] : id] = provider;
+		rebuilt[byOld.get(id) ?? id] = provider;
 	}
 	store.providers = rebuilt;
 	writeFileSync(STORE_PATH, `${JSON.stringify(store, null, 2).trimEnd()}\n`, "utf8");
@@ -149,7 +154,7 @@ export function normalizeStoreIds(): StoreMigration {
 			delete auth[old];
 			authChanged = true;
 		}
-		if (authChanged) writeFileSync(STORE_AUTH_PATH, `${JSON.stringify(auth, null, 2).trimEnd()}\n`, "utf8");
+		if (authChanged) writeFileSync(STORE_AUTH_PATH, `${JSON.stringify(auth, null, 2).trimEnd()}\n`, { encoding: "utf8", mode: 0o600 });
 	} catch {
 		// Keys stay under the old id; the provider still registers, pi just
 		// reports the missing credential and the user can re-enter it.
@@ -179,12 +184,17 @@ function migrateInlineApiKeys(config: ModelsConfig) {
 	}
 }
 
+// Text of the store when this process last read it. A second agent session can
+// write the store while this one is mid-edit (both run the start-up sync), so a
+// write on top of a stale snapshot would drop the other session's change.
+let loadedRaw: string | undefined;
+const readStoreRaw = () => { try { return readFileSync(STORE_PATH, "utf8"); } catch { return undefined; } };
+
 export function loadModelsConfig(): ModelsConfig {
 	ensureConfigDir();
-	if (!existsSync(STORE_PATH)) {
-		return { providers: {} };
-	}
-	const raw = readFileSync(STORE_PATH, "utf8").trim();
+	const text = readStoreRaw() ?? "";
+	loadedRaw = text;
+	const raw = text.trim();
 	if (!raw) return { providers: {} };
 
 	let parsed: ModelsConfig;
@@ -204,8 +214,12 @@ export function loadModelsConfig(): ModelsConfig {
 
 export function saveModelsConfig(config: ModelsConfig) {
 	ensureConfigDir();
+	if (loadedRaw !== undefined && (readStoreRaw() ?? "") !== loadedRaw) {
+		throw new Error(`${STORE_PATH} changed on disk since it was read. Reopen it to pick up the other change.`);
+	}
 	migrateInlineApiKeys(config);
 	writeFileSync(STORE_PATH, `${JSON.stringify(config, null, 2).trimEnd()}\n`, "utf8");
+	loadedRaw = readStoreRaw() ?? "";
 	saveListener?.();
 }
 

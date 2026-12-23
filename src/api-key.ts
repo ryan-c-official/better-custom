@@ -1,21 +1,21 @@
-import { execSync } from "node:child_process";
+import { exec } from "node:child_process";
+import { promisify } from "node:util";
 import { storedApiKey } from "./config.ts";
 import type { ApiKeyMode, ProviderStyle } from "./types.ts";
 
-export function resolveApiKeyForProbe(mode: ApiKeyMode, storedValue?: string): string | undefined {
+const run = promisify(exec);
+
+export async function resolveApiKeyForProbe(mode: ApiKeyMode, storedValue?: string): Promise<string | undefined> {
 	if (!storedValue || mode === "none") return undefined;
 	if (mode === "literal") return storedValue;
 	if (mode === "env") return process.env[storedValue]?.trim() || undefined;
 	if (mode === "shell") {
 		try {
-			return execSync(storedValue, {
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "pipe"],
-				// A key command that blocks (a password prompt, a network call) would
-				// otherwise freeze the TUI; a timeout resolves to no key, which reads
-				// as the same 401 a wrong key gets.
-				timeout: 5000,
-			}).trim();
+			// Async on purpose: a key command that blocks (a password prompt, a
+			// network call) must not freeze the TUI. A timeout resolves to no key,
+			// which reads as the same 401 a wrong key gets.
+			const { stdout } = await run(storedValue, { encoding: "utf8", timeout: 5000 });
+			return stdout.trim();
 		} catch {
 			return undefined;
 		}

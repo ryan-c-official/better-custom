@@ -14,9 +14,10 @@ import { selectOne } from "../ui/select.ts";
 import { promptManualModels, promptProviderConnection, type ProviderConnection } from "../ui/prompts.ts";
 import { editedModelOptions, editorDefaults } from "../ui/metadata.ts";
 import { reviewChanges, reviewState, type ReviewItem } from "../ui/review.ts";
-import { markManaged } from "../modelsdev-sync.ts";
+import { markEndpointManaged, markManaged } from "../modelsdev-sync.ts";
 import { checkReviewItems } from "./check.ts";
 import { findProvidersByEndpoint, persistApiKey, persistProvider } from "./shared.ts";
+import { sanitizeErrorMessage } from "../security.ts";
 
 
 async function pickCatalogProvider(ctx: CommandContext): Promise<ModelsDevProvider | null> {
@@ -27,7 +28,7 @@ async function pickCatalogProvider(ctx: CommandContext): Promise<ModelsDevProvid
 			value: provider.id, label: provider.name, description: provider.baseUrl, searchText: `${provider.id} ${provider.name} ${provider.baseUrl}`,
 		})));
 		return picked ? providers.get(picked) ?? null : null;
-	} catch (error) { ctx.ui.notify(`Could not fetch the catalog: ${String(error)}`, "error"); return null; }
+	} catch (error) { ctx.ui.notify(`Could not fetch the catalog: ${sanitizeErrorMessage(error)}`, "error"); return null; }
 }
 
 async function confirmEndpointReuse(ctx: CommandContext, endpoint: string): Promise<boolean> {
@@ -51,28 +52,29 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 	const checks = new Map<string, ModelCheck>();
 	const manualIds = new Set<string>();
 	const modelState = reviewState();
-	const metadataOptions = () => ({
+	const metadataOptions = async () => ({
 		baseUrl: connection!.endpoint.normalized,
 		api: connection!.api,
-		apiKey: resolveApiKeyForProbe(connection!.apiKey.mode, connection!.apiKey.value),
+		apiKey: await resolveApiKeyForProbe(connection!.apiKey.mode, connection!.apiKey.value),
 		ollama: connection!.style === "ollama",
 		catalogProviderId: catalogProvider?.id,
 	});
 	const discover = async () => {
 		issue = undefined;
 		try {
+			const options = await metadataOptions();
 			const batch = await fetchModelMetadata([], {
-				...metadataOptions(), profile: { perModelDetails: false },
+				...options, profile: { perModelDetails: false },
 			});
 			context = batch.context;
-			baseUrl = batch.baseUrl ?? metadataOptions().baseUrl;
+			baseUrl = batch.baseUrl ?? options.baseUrl;
 			catalogIds = catalogProvider ? batch.ids : [];
 			const manual = [...manualIds].filter((id) => !batch.infoById.has(id));
-			const extra = manual.length ? await fetchModelMetadata(manual, { ...metadataOptions(), context }) : undefined;
+			const extra = manual.length ? await fetchModelMetadata(manual, { ...(await metadataOptions()), context }) : undefined;
 			infos = new Map([...batch.infoById, ...(extra?.infoById ?? [])]);
 			if (!infos.size) issue = "No models returned. Use Add by ID or Back.";
 		} catch (error) {
-			issue = "Discovery failed: " + String(error);
+			issue = "Discovery failed: " + sanitizeErrorMessage(error);
 		}
 	};
 	while (true) {
@@ -93,10 +95,10 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 			stage = "models";
 		}
 		const items: ReviewItem[] = [...infos].map(([id, info]) => ({ value: id, label: id, info, kind: "new", operations: ["skip", "add"], initial: "skip", check: checks.get(id) }));
-		const checkTarget = () => ({
+		const checkTarget = async () => ({
 			baseUrl: baseUrl || connection!.endpoint.normalized,
 			api: connection!.api,
-			apiKey: resolveApiKeyForProbe(connection!.apiKey.mode, connection!.apiKey.value),
+			apiKey: await resolveApiKeyForProbe(connection!.apiKey.mode, connection!.apiKey.value),
 		});
 		const result = await reviewChanges(ctx, "Add provider · 2/2 Models", items, {
 			state: modelState, applyLabel: "Create provider", subtitle: issue,
@@ -109,13 +111,13 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 			exitActions: ["back", "discover", "manual"],
 			onAction: async (action, state) => {
 				if (action !== "check") return;
-				await checkReviewItems(ctx, checkTarget(), items, state, checks);
+				await checkReviewItems(ctx, await checkTarget(), items, state, checks);
 			},
 		});
 		if (!result || result.action === "back") { stage = "connection"; continue; }
 		if (result.action === "discover") { await discover(); continue; }
 		if (result.action === "manual") {
-			const manual = await promptManualModels(ctx, connection!.style, { defaults: infos, metadata: { ...metadataOptions(), context } });
+			const manual = await promptManualModels(ctx, connection!.style, { defaults: infos, metadata: { ...(await metadataOptions()), context } });
 			if (manual) {
 				for (const id of manual.ids) {
 					manualIds.add(id);
@@ -132,13 +134,15 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 		if (result.action !== "apply") continue;
 		const ids = [...result.decisions].filter(([, action]) => action === "add").map(([id]) => id);
 		if (!ids.length) continue;
-		const { infoById } = await fetchModelMetadata(ids, { ...metadataOptions(), context });
+		const { infoById } = await fetchModelMetadata(ids, { ...(await metadataOptions()), context });
 		const overrides = new Map(ids.map((id) => [id, editedModelOptions(editorDefaults(infoById.get(id) ?? infos.get(id)!), result.edits.get(id) ?? {})]));
 		const provider = buildProviderConfig(connection!.style, connection!.api, baseUrl || connection!.endpoint.normalized, connection!.apiKey, ids,
 			{ reasoning: "xhigh", image: false }, undefined, infoById, overrides);
+		if (connection!.displayName) provider.name = connection!.displayName;
 		if (!(await persistProvider(ctx, connection!.providerId, provider))) return;
 		persistApiKey(ctx, connection!.providerId, connection!.apiKey, connection!.style);
 		if (catalogProvider && catalogIds.length) markManaged(connection!.providerId, catalogProvider.id, ids, catalogIds);
+		else if (!catalogProvider && connection!.sync !== "off") markEndpointManaged(connection!.providerId, ids, connection!.sync === "free");
 		const origins = summarizeOrigins(ids, infoById);
 		ctx.ui.notify(`Created "${connection!.providerId}" with ${ids.length} model(s)${origins ? ` · ${origins}` : ""}.`, "info");
 		return connection!.providerId;

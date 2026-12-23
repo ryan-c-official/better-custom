@@ -1,4 +1,4 @@
-import { getMetadataProvenance, getMetadataSourceLabel, isMetadataAuthoritative, mergeWithExistingMetadata, type MetadataField } from "model-probe";
+import { getMetadataProvenance, getMetadataSourceLabel, mergeWithExistingMetadata, type MetadataField } from "model-probe";
 import { applyReasoning, modelOptionsFromProbe, readCeilingString, readModelOptions, storedMetadata } from "../model-entry.ts";
 import { formatTokens, parseTokenInput } from "../format.ts";
 import { REASONING_LEVELS } from "../types.ts";
@@ -184,22 +184,6 @@ export function probeDetails(info: ModelProbeInfo | undefined, sourceOverride?: 
 		] },
 		pricing(info.cost, info.cost ? sourceOverride ?? sourceOf(info, "cost") : undefined),
 	];
-}
-
-export function comparisonDetails(raw: any, info: ModelProbeInfo, sourceOverride?: string): DetailSection {
-	const model = typeof raw === "string" ? { id: raw } : raw ?? {};
-	const fields: DetailField[] = [];
-	const add = (key: string, label: string, before: string, after: string) => {
-		if (before !== after && isMetadataAuthoritative(info, key as MetadataField)) fields.push({ label, value: `${before} → ${after}`, source: sourceOverride ?? sourceOf(info, key) });
-	};
-	if (info.contextWindow !== undefined) add("contextWindow", "Context", model.contextWindow === undefined ? "Not set" : model.contextWindow.toLocaleString("en-US"), info.contextWindow.toLocaleString("en-US"));
-	if (info.maxTokens !== undefined) add("maxTokens", "Max output", model.maxTokens === undefined ? "Not set" : model.maxTokens.toLocaleString("en-US"), info.maxTokens.toLocaleString("en-US"));
-	if (info.image !== undefined) add("image", "Images", Array.isArray(model.input) && model.input.includes("image") ? "On" : "Off", info.image ? "On" : "Off");
-	if (info.reasoning !== undefined) add("reasoning", "Reasoning", model.reasoning === true ? "On" : "Off", info.reasoning ? "On" : "Off");
-	if (info.cost) {
-		for (const [key, label] of [["input", "Input $/1M"], ["output", "Output $/1M"], ["cacheRead", "Cache read"], ["cacheWrite", "Cache write"]] as const) add("cost", label, price(model.cost?.[key]), price(info.cost[key]));
-	}
-	return { title: "Changes", fields, lines: fields.length ? undefined : ["No metadata changes."] };
 }
 
 // Stored values are settings, not fresh capability claims. Common fields edit

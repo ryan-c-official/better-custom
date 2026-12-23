@@ -137,7 +137,3 @@ export function refreshRegistrations(): void {
 		}
 	}
 }
-
-export function registeredProviderIds(): string[] {
-	return [...registered];
-}

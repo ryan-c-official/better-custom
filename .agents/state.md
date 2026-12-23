@@ -7,7 +7,21 @@ Providers are maintained either by hand, by a models.dev catalog mirror, or by a
 opt-in mirror of the provider's own `/v1/models`.
 
 ## Progress
-Shipped as **3.3.5**, committed at `f291fcd`, pushed to `ryan-c-official/better-custom` (new canonical origin). Tree is clean.
+Shipped as **3.4.0**. Tree is clean.
+- **3.4.0 (2026-12-23):** repo audit fixes + polish.
+  - Ctrl+S in an inline editor now runs the action bound to plain `s` (was matching Ctrl+S against `s`, always no-op).
+  - `normalizeStoreIds` skips two legacy ids that map to one bare id (second kept under old id, reported in `skipped`).
+  - `custom-providers-auth.json` written with mode `0600` (+ chmod).
+  - `saveModelsConfig` refuses to write over a store changed on disk since the last read (text snapshot compare).
+  - `src/security.ts`: error text redacts URL queries/creds/Bearer/sk- tokens; applied to all user-visible error toasts.
+  - `resolveApiKeyForProbe` async (`exec` promisified) so `!cmd` keys no longer block the TUI.
+  - Map-based model lookups in both sync paths and Discover.
+  - Test suite started: `test/` with a host stub loader; `npm run check` runs `node --test` (5 tests: store migration, stale-write guard, secret redaction).
+  - Dead code removed (~200 lines): `changeProviderApi*`, `promptApiKey/Reasoning/Image/ContextWindow/MaxTokens/ProviderStyle/Endpoint/ProviderId`, `mutateModel`, `describeProviderInline`, `comparisonDetails`, `registeredProviderIds`, `src/presets.ts`. `API_OPTIONS` kept (still used).
+  - Free-only sync: `ManagedProvider.freeOnly`; `isFree(id, info)` checks `:free` in id first, zero input+output cost fallback; settings action "Free models only: On/Off"; sync paths skip non-free adds.
+  - Add wizard: separate Display name (`provider.name`) and Provider ID (slug); Model sync choice (Off / all / free-only) for custom endpoints via `markEndpointManaged(id, ids, freeOnly)`.
+  - Docs: removed stale `developer`-role paragraphs from README/zh.
+  - Verified: `npm run check` green (EXIT 0, 5 tests). Live pi-bolt and omp load 3.4.0 clean.
 Remote: `origin` = `https://github.com/ryan-c-official/better-custom`. `dumbzombies/better-custom` archived.
 
 - **Standardized on role:system (3.3.5).** `role:"developer"` is a proprietary OpenAI-only quirk

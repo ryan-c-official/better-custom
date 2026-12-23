@@ -1,6 +1,7 @@
 import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type KeyId } from "../../vendor/pi-tui/index.ts";
 import type { CommandContext, DetailField, SelectItem } from "../types.ts";
 import { panelHeight } from "./panel.ts";
+import { sanitizeErrorMessage } from "../security.ts";
 
 export type WorkbenchState = {
 	query: string;
@@ -162,9 +163,9 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 				if (typeof result === "object" && result !== null) {
 					pending = true;
 					refresh();
-					void result.then(finish, (error) => finish(String(error)));
+					void result.then(finish, (error) => finish(sanitizeErrorMessage(error)));
 				} else finish(result);
-			} catch (error) { finish(String(error)); }
+			} catch (error) { finish(sanitizeErrorMessage(error)); }
 		};
 
 		if (options.startEditing) {
@@ -313,7 +314,7 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 				if (editing) {
 					if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) { editing = undefined; refresh(); return; }
 					if (matchesKey(data, Key.enter)) { void commitEdit(); return; }
-					if (matchesKey(data, Key.ctrl("s"))) { commitEdit(() => runAction(getActions().find((action) => action.key && matchesKey(data, action.key)))); return; }
+					if (matchesKey(data, Key.ctrl("s"))) { commitEdit(() => runAction(getActions().find((action) => action.key === "s"))); return; }
 					if (matchesKey(data, Key.tab) || matchesKey(data, Key.shift("tab"))) {
 						const backwards = matchesKey(data, Key.shift("tab"));
 						commitEdit(() => { state.detail = Math.max(0, Math.min(fields().length - 1, state.detail + (backwards ? -1 : 1))); ensureFieldVisible = true; refresh(); });

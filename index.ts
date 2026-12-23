@@ -11,6 +11,7 @@ import { deleteProviderFlow } from "./src/flows/shared.ts";
 import { managedProvider, managedProviderIds, managedSourceLabel, describeSyncResult, syncAllManaged, syncManaged } from "./src/modelsdev-sync.ts";
 import { bindRegistrationApi, drainRegistrationErrors, refreshRegistrations } from "./src/registration.ts";
 import { showWorkbench, workbenchState } from "./src/ui/workbench.ts";
+import { sanitizeErrorMessage } from "./src/security.ts";
 
 export default function customProviderWizard(pi: ExtensionAPI) {
 	bindRegistrationApi(pi);
@@ -101,7 +102,7 @@ export default function customProviderWizard(pi: ExtensionAPI) {
 						if (await deleteProviderFlow(ctx, choice.value)) { state.query = ""; state.value = undefined; }
 					} else if (choice.action === "migrate") await migrateLegacyFlow(ctx);
 					else if (choice.value) await editSingleProvider(ctx, choice.value);
-				} catch (error) { ctx.ui.notify(`Could not complete this action: ${String(error)}`, "error"); }
+				} catch (error) { ctx.ui.notify(`Could not complete this action: ${sanitizeErrorMessage(error)}`, "error"); }
 			}
 		},
 	});
@@ -132,9 +133,10 @@ export default function customProviderWizard(pi: ExtensionAPI) {
 			ctx.ui.notify(`Model sync — syncing ${targets.join(", ")}`, "info");
 			const outcomes = await syncManaged(wantsAll ? undefined : targets);
 			refreshRegistrations();
+			for (const message of drainRegistrationErrors()) ctx.ui.notify(message, "warning");
 			for (const { providerId, result, error } of outcomes) {
 				if (error) {
-					ctx.ui.notify(`Model sync · ${providerId}: ${error}`, "warning");
+					ctx.ui.notify(`Model sync · ${providerId}: ${sanitizeErrorMessage(error)}`, "warning");
 					continue;
 				}
 				const summary = result ? describeSyncResult(result) : "";
@@ -151,6 +153,7 @@ export default function customProviderWizard(pi: ExtensionAPI) {
 			try {
 				const changed = await syncAllManaged();
 				refreshRegistrations();
+				for (const message of drainRegistrationErrors()) ctx.ui.notify(message, "warning");
 				if (!changed.length) return;
 				const summary = changed.map(({ providerId, result }) => `${providerId}: ${describeSyncResult(result)}`).join("; ");
 				ctx.ui.notify(`Model sync — ${summary}`, "info");

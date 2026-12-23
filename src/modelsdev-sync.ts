@@ -32,10 +32,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fetchModelMetadata } from "model-probe";
-import type { MetadataBatchResult } from "model-probe";
+import type { MetadataBatchResult, ModelProbeInfo } from "model-probe";
 import { apiKeyFromProvider, resolveApiKeyForProbe } from "./api-key.ts";
 import { AGENT_DIR, loadModelsConfig, saveModelsConfig } from "./config.ts";
 import { applyModelMetadata, buildModelEntry, modelIdOf, modelOptionsFromProbe, providerStyleOf } from "./model-entry.ts";
+import { sanitizeErrorMessage } from "./security.ts";
 
 export const SYNC_STATE_PATH = join(AGENT_DIR, "custom-provider-sync.json");
 
@@ -55,7 +56,14 @@ export type ManagedProvider = {
 	 * the next endpoint sync takes the stored list as owned and writes this.
 	 */
 	ownsList?: boolean;
+	/** Sync only adds models whose price is known and zero in both directions. */
+	freeOnly?: boolean;
 };
+
+// `:free` in the id wins first: many gateways report a price for free models.
+// Zero price is only the fallback when the id says nothing.
+const isFree = (id: string, info: ModelProbeInfo | undefined) =>
+	id.toLowerCase().includes(":free") || (info?.cost !== undefined && info.cost.input === 0 && info.cost.output === 0);
 
 type SyncState = { autoUpdate?: Record<string, ManagedProvider> };
 
@@ -117,10 +125,10 @@ export function markManaged(
 // means the endpoint becomes the source of truth, so the stored list is handed
 // to it: ids the endpoint stops listing get removed instead of lingering as
 // stale rows. Callers that enable without a stored list pass nothing.
-export function markEndpointManaged(providerId: string, ownedIds: string[] = []): void {
+export function markEndpointManaged(providerId: string, ownedIds: string[] = [], freeOnly = false): void {
 	const state = loadSyncState();
 	state.autoUpdate ||= {};
-	state.autoUpdate[providerId] = { source: "endpoint", ownedIds: [...new Set(ownedIds)], suppressed: [], ownsList: true };
+	state.autoUpdate[providerId] = { source: "endpoint", ownedIds: [...new Set(ownedIds)], suppressed: [], ownsList: true, ...(freeOnly ? { freeOnly: true } : {}) };
 	saveSyncState(state);
 }
 
@@ -128,6 +136,14 @@ export function managedSourceLabel(managed: ManagedProvider): string {
 	if (managed.source === "endpoint") return "/v1/models";
 	const id = managed.modelsDevProviderId?.trim();
 	return id ? `models.dev/${id}` : "models.dev";
+}
+
+export function setFreeOnly(providerId: string, freeOnly: boolean): void {
+	const state = loadSyncState();
+	const managed = state.autoUpdate?.[providerId];
+	if (!managed) return;
+	managed.freeOnly = freeOnly;
+	saveSyncState(state);
 }
 
 export function unmarkManaged(providerId: string): void {
@@ -217,12 +233,16 @@ async function syncFromCatalog(providerId: string, managed: ManagedProvider, cat
 		}
 	}
 
+	const indexById = new Map<string, number>();
+	models.forEach((m, i) => { const id = modelIdOf(m); if (id) indexById.set(id, i); });
 	for (const [id, info] of catalog) {
 		if (suppressed.has(id)) continue;
-		const index = models.findIndex((m) => modelIdOf(m) === id);
-		if (index === -1) {
+		if (freshManaged.freeOnly && !isFree(id, info)) continue;
+		const index = indexById.get(id);
+		if (index === undefined) {
 			// Same defaults as the add-from-catalog flow: thinking models get the
 			// top reasoning ceiling, image input follows the catalog.
+			indexById.set(id, models.length);
 			models.push(buildModelEntry(id, modelOptionsFromProbe(info, { reasoning: "xhigh", image: true })));
 			result.added++;
 			continue;
@@ -264,7 +284,7 @@ async function syncFromEndpoint(providerId: string): Promise<SyncResult | null> 
 	if (!baseUrl) throw new Error("no baseUrl to read /models from");
 
 	const key = apiKeyFromProvider(providerId, provider);
-	const apiKey = resolveApiKeyForProbe(key.mode, key.value);
+	const apiKey = await resolveApiKeyForProbe(key.mode, key.value);
 	const ollama = providerStyleOf(provider) === "ollama";
 
 	// A many-model gateway can take a while to enumerate; cap the whole probe so
@@ -286,7 +306,7 @@ async function syncFromEndpoint(providerId: string): Promise<SyncResult | null> 
 		// Aborted or unreachable — same contract as the catalog path: throw so a
 		// manual run can report it, while the boot hook swallows it and tries
 		// again next session.
-		throw new Error(`could not read /models: ${error instanceof Error ? error.message : String(error)}`);
+		throw new Error(`could not read /models: ${sanitizeErrorMessage(error)}`);
 	}
 
 	// Re-read after the network round-trip for the same reason the catalog path
@@ -320,7 +340,6 @@ async function syncFromEndpoint(providerId: string): Promise<SyncResult | null> 
 	const owned = new Set(freshManaged.ownedIds);
 	const listed = new Set(probedIds);
 	const result: SyncResult = { added: 0, updated: 0, removed: 0 };
-	const addedIds: string[] = [];
 
 	// Remove owned models the gateway stopped listing. Hand-added models were
 	// never owned, so they stay. A model the user deleted explicitly is already
@@ -332,16 +351,19 @@ async function syncFromEndpoint(providerId: string): Promise<SyncResult | null> 
 		result.removed++;
 	}
 
+	const indexById = new Map<string, number>();
+	models.forEach((m, i) => { const id = modelIdOf(m); if (id) indexById.set(id, i); });
 	for (const id of probedIds) {
 		if (suppressed.has(id)) continue;
 		const info = probedInfo.get(id);
-		const index = models.findIndex((m) => modelIdOf(m) === id);
-		if (index === -1) {
+		if (freshManaged.freeOnly && !isFree(id, info)) continue;
+		const index = indexById.get(id);
+		if (index === undefined) {
 			// Image input is off by default here: a gateway's /models rarely says,
 			// and claiming image support for a text model makes pi send parts the
 			// provider rejects.
+			indexById.set(id, models.length);
 			models.push(buildModelEntry(id, modelOptionsFromProbe(info, { reasoning: "xhigh", image: false })));
-			addedIds.push(id);
 			result.added++;
 			continue;
 		}
@@ -357,7 +379,7 @@ async function syncFromEndpoint(providerId: string): Promise<SyncResult | null> 
 	// The endpoint is now the source of truth for what this mirror owns: exactly
 	// the ids it lists minus what the user suppressed. Ids that vanish keep
 	// nothing behind, so a later listing of the same id adds it back.
-	freshManaged.ownedIds = [...new Set([...probedIds, ...addedIds])].filter((id) => !suppressed.has(id));
+	freshManaged.ownedIds = [...new Set(probedIds)].filter((id) => !suppressed.has(id));
 	// Config first, then state: a failed config write must not leave the state
 	// claiming ids the store never received.
 	if (result.added > 0 || result.updated > 0 || result.removed > 0) saveModelsConfig(freshConfig);
@@ -412,7 +434,7 @@ export async function syncManaged(providerIds?: string[]): Promise<SyncOutcome[]
 			// reporting "up to date", which would be a lie.
 			outcomes.push(result ? { providerId, result } : { providerId, error: "nothing synced — the provider or its mirror state changed while running" });
 		} catch (error) {
-			outcomes.push({ providerId, error: error instanceof Error ? error.message : String(error) });
+			outcomes.push({ providerId, error: sanitizeErrorMessage(error) });
 		}
 	}
 	return outcomes;

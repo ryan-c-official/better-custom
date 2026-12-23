@@ -49,39 +49,11 @@ export async function mutateProvider(
 	return true;
 }
 
-// Mutate a single model entry in place and save.
-export async function mutateModel(ctx: CommandContext, providerId: string, modelId: string, mutate: (model: any) => void): Promise<boolean> {
-	return mutateProvider(ctx, providerId, (p) => {
-		const models = Array.isArray(p.models) ? p.models : [];
-		const index = models.findIndex((m: any) => modelIdOf(m) === modelId);
-		if (index === -1) return false;
-		// Strings become objects so per-field knobs have somewhere to live.
-		if (typeof models[index] === "string") models[index] = { id: modelId, input: ["text", "image"] };
-		mutate(models[index]);
-		return true;
-	}).then((saved) => {
-		if (saved) ctx.ui.notify(`Updated "${modelId}".`, "info");
-		return saved;
-	});
-}
-
 export function describeProvider(providerId: string, provider: any): string {
 	const modelCount = Array.isArray(provider?.models) ? provider.models.length : 0;
 	const endpoint = typeof provider?.baseUrl === "string" ? provider.baseUrl : "(no baseUrl)";
 	const api = typeof provider?.api === "string" ? provider.api : "(no api)";
 	return `${providerId}\n${api} • ${modelCount} model${modelCount === 1 ? "" : "s"}\n${endpoint}`;
-}
-
-export function describeProviderInline(providerId: string, provider: any): { label: string; suffix: string; searchText: string } {
-	const modelCount = Array.isArray(provider?.models) ? provider.models.length : 0;
-	const endpoint = typeof provider?.baseUrl === "string" ? provider.baseUrl : "(no baseUrl)";
-	const api = typeof provider?.api === "string" ? provider.api : "(no api)";
-	const suffix = ` • ${api} • ${endpoint} • ${modelCount} model${modelCount === 1 ? "" : "s"}`;
-	return {
-		label: providerId,
-		suffix,
-		searchText: `${providerId} ${providerId} ${api} ${endpoint} ${modelCount}`,
-	};
 }
 
 export function providerModelItems(provider: any): SelectItem[] {
@@ -109,7 +81,7 @@ function normalizeStoredEndpoint(provider: any): string {
 	const api: ProviderApi =
 		stored === "anthropic-messages" || stored === "openai-responses" ? stored : "openai-completions";
 	try {
-		return normalizeEndpoint(endpoint, api);
+		return normalizeEndpoint(endpoint);
 	} catch {
 		return endpoint.replace(/\/+$/, "");
 	}

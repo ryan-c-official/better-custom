@@ -71,7 +71,7 @@ metadata overrides apply to the whole batch. There is no second selection page.
 ### Browse, edit, select
 
 The initial provider browser's right-hand connection fields are editable too:
-endpoint, API, key and developer-role setting save directly on confirmation.
+endpoint, API and key save directly on confirmation.
 Keys stay masked; leaving the key input blank keeps the saved key.
 
 The normal model workspace is a single-selection browser, **without checkboxes**.
@@ -185,9 +185,6 @@ normalized model ID can supply reference rates and reasoning effort levels.
 The inspector labels each borrowed field with `infer`, the matched model and
 the catalog provider. omp uses the rates for session cost estimates. Catalog
 prices may differ from gateway billing and can be edited.
-
-Endpoints that reject the OpenAI `developer` role are detected once and get
-`compat.supportsDeveloperRole: false`, so omp sends `system` instead of failing.
 
 ## Keys and /login
 

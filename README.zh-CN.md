@@ -58,7 +58,7 @@ Key 支持直接粘贴、`$ENV_VAR`、`!command`，也可以留空。保存后�
 
 ### 浏览、编辑、勾选
 
-初始 provider 列表右侧就能改端点、API、key 和 developer role，确认字段后直接保存，
+初始 provider 列表右侧就能改端点、API 和 key，确认字段后直接保存，
 不用再进 Settings。key 保持遮盖，留空保留已保存的 key。
 
 普通模型工作区只浏览、编辑，**不显示复选框**。左侧只放模型名，metadata 放右侧，
@@ -147,9 +147,6 @@ Enter 一次写入已勾选的变更，不再多跳一层审阅向导。右方�
 价格来自网关、models.dev 或用户明确输入。归一化模型 ID 后匹配到的参考价格和
 推理档位会标上 `infer`、参考模型和目录站点。omp 使用价格估算会话成本。目录标价
 可能与网关实际计费不同，价格可手动修改。
-
-拒绝 OpenAI `developer` 角色的端点会被探测一次并写入
-`compat.supportsDeveloperRole: false`,omp 就会改发 `system` 而不是报错。
 
 ## 密钥与 /login
 

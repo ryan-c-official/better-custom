@@ -1,10 +1,9 @@
-import { Key } from "../../vendor/pi-tui/index.ts";
 import { fetchModelMetadata } from "model-probe";
 import { apiKeyFromProvider, describeApiKey, parseApiKeyInput, resolveApiKeyForProbe, serializeApiKey } from "../api-key.ts";
 import { loadModelsConfig, normalizeProviderId, STORE_PATH, renameProviderApiKey, saveModelsConfig, saveProviderApiKey } from "../config.ts";
 import { describeInfo, describeStoredModel, formatCost, formatTokens } from "../format.ts";
 import { applyModelMetadata, applyReasoning, buildModelEntry, findModel, modelIdOf, modelMetadataChanges, providerStyleOf, readCeilingString, readModelOptions } from "../model-entry.ts";
-import { describeSyncResult, managedProvider, managedSourceLabel, markEndpointManaged, renameManaged, suppressModels, syncProvider, unmarkManaged } from "../modelsdev-sync.ts";
+import { describeSyncResult, managedProvider, managedSourceLabel, markEndpointManaged, renameManaged, setFreeOnly, suppressModels, syncProvider, unmarkManaged } from "../modelsdev-sync.ts";
 import type { CommandContext, DetailSection, ModelProbeInfo, ModelsConfig, ProviderApi } from "../types.ts";
 import { pickMany, selectOne } from "../ui/select.ts";
 import type { ModelCheck } from "../model-check.ts";
@@ -16,6 +15,7 @@ import { showWorkbench, workbenchState, type WorkbenchAction } from "../ui/workb
 import { parseTokenInput, promptManualModels } from "../ui/prompts.ts";
 import { REASONING_LEVELS, type ReasoningCeiling } from "../types.ts";
 import { normalizeEndpoint, slugify } from "../url.ts";
+import { sanitizeErrorMessage } from "../security.ts";
 import {
 	addModelEntriesToProvider,
 	deleteProviderFlow,
@@ -173,9 +173,17 @@ export async function editSingleProvider(ctx: CommandContext, providerId: string
 	}
 }
 
+const API_OPTIONS: Array<{ value: ProviderApi; label: string; description: string }> = [
+	{ value: "openai-completions", label: "OpenAI Chat Completions", description: 'api: "openai-completions" — most OpenAI-compatible servers' },
+	{ value: "openai-responses", label: "OpenAI Responses API", description: 'api: "openai-responses" — the newer /responses endpoint' },
+	{ value: "anthropic-messages", label: "Anthropic Messages", description: 'api: "anthropic-messages" — requires an Anthropic-style endpoint' },
+	{ value: "google-generative-ai", label: "Gemini (Google generative AI)", description: 'api: "google-generative-ai" — native Gemini format; baseUrl must include the version path (/v1beta)' },
+];
+
 export function providerConnectionDetails(providerId: string, provider: any, defaults = provider, showModels = true): DetailSection[] {
 	const api = provider.api ?? "openai-completions", defaultApi = defaults.api ?? "openai-completions";
 	return [{ title: "Connection", fields: [
+		...(provider.name ? [{ label: "Name", value: String(provider.name) }] : []),
 		{ label: "Endpoint", value: provider.baseUrl || "Not set", source: provider.baseUrl === defaults.baseUrl ? "saved" : "custom", action: "endpoint",
 			editor: { kind: "text", value: provider.baseUrl ?? "", placeholder: `${defaults.baseUrl || "Required"} · saved (default)` } },
 		{ label: "API", value: api, source: api === defaultApi ? "saved" : "custom", action: "api",
@@ -199,7 +207,7 @@ export function editProviderConnection(providerId: string, field: string, value:
 			if (serialized) saveProviderApiKey(providerId, serialized);
 			return;
 		}
-		if (field === "endpoint") provider.baseUrl = normalizeEndpoint(value.trim() || defaults.baseUrl || "", provider.api ?? "openai-completions");
+		if (field === "endpoint") provider.baseUrl = normalizeEndpoint(value.trim() || defaults.baseUrl || "");
 		else if (field === "api") {
 			if (!API_OPTIONS.some((option) => option.value === value)) return "Choose an API protocol.";
 			provider.api = value;
@@ -221,7 +229,9 @@ function settingsSections(providerId: string, provider: unknown, defaults: unkno
 			? "Syncs /v1/models at session start: new models are added, metadata refreshed, and models it stops listing are removed. The list at enable time belongs to the mirror; models you add by hand afterwards stay."
 			// managedSourceLabel keeps a catalog entry with no id readable.
 			: `Mirrors ${managedSourceLabel(managed)} at session start. Catalog sync can replace model metadata.`;
-	return [...providerConnectionDetails(providerId, provider, defaults, false), { title: "Model list", lines: [line] }];
+	const lines = [line];
+	if (managed?.freeOnly) lines.push("Free models only is on: only models with `:free` in the id, or a known zero price, are added by sync.");
+	return [...providerConnectionDetails(providerId, provider, defaults, false), { title: "Model list", lines }];
 }
 
 // Connection settings are a field inspector, not interleaved with model tasks.
@@ -253,9 +263,14 @@ async function providerSettings(ctx: CommandContext, providerId: string): Promis
 				if (error) return error;
 				row.details = settingsSections(providerId, loadModelsConfig().providers?.[providerId], defaults);
 			},
-			actions: [{ id: "back", label: "Back to models" }, { id: "sync", label: managed ? "Stop auto-sync" : "Auto-sync from /v1/models" }, { id: "rename", label: "Rename" }, { id: "delete", label: "Delete provider" }],
+			actions: [{ id: "back", label: "Back to models" }, { id: "sync", label: managed ? "Stop auto-sync" : "Auto-sync from /v1/models" }, ...(managed ? [{ id: "freeonly", label: `Free models only: ${managed.freeOnly ? "On" : "Off"}` }] : []), { id: "rename", label: "Rename" }, { id: "delete", label: "Delete provider" }],
 		});
 		if (!choice || choice.action === "back") return providerId;
+		if (choice.action === "freeonly") {
+			setFreeOnly(providerId, !managed?.freeOnly);
+			ctx.ui.notify(`Free models only ${managed?.freeOnly ? "off" : "on"} for "${providerId}".`, "info");
+			continue;
+		}
 		if (choice.action === "sync") {
 			if (managed) {
 				unmarkManaged(providerId);
@@ -274,7 +289,7 @@ async function providerSettings(ctx: CommandContext, providerId: string): Promis
 					const summary = result ? describeSyncResult(result) : "";
 					ctx.ui.notify(summary ? `Auto-sync on. First sync: ${summary}.` : "Auto-sync on. No new models found.", "info");
 				} catch (error) {
-					ctx.ui.notify(`Auto-sync on, but the first sync failed: ${String(error)}`, "error");
+					ctx.ui.notify(`Auto-sync on, but the first sync failed: ${sanitizeErrorMessage(error)}`, "error");
 				}
 			}
 			continue;
@@ -284,100 +299,6 @@ async function providerSettings(ctx: CommandContext, providerId: string): Promis
 			if (await deleteProviderFlow(ctx, providerId)) return null;
 		}
 	}
-}
-
-// Replace or remove a provider's stored key. Never shows the current key.
-async function changeProviderApiKey(ctx: CommandContext, providerId: string) {
-	let provider: any;
-	try {
-		provider = loadModelsConfig().providers?.[providerId];
-	} catch (error) {
-		ctx.ui.notify(`Could not read ${STORE_PATH}: ${error instanceof Error ? error.message : String(error)}`, "error");
-		return;
-	}
-	const current = apiKeyFromProvider(providerId, provider);
-	const input = await panelInput(ctx,
-		'API key (blank = keep, "-" = remove)',
-		current.mode === "none" ? "paste the key, or $ENV_VAR / !command" : `current: ${describeApiKey(current)}`,
-	);
-	if (input === undefined || !input.trim()) return;
-	const next = input.trim() === "-" ? { mode: "none" as const } : parseApiKeyInput(input);
-	// "none" stores the placeholder key, so the provider still loads.
-	const serialized = serializeApiKey(next.mode, next.value, providerStyleOf(provider));
-	if (!serialized) return;
-	try {
-		saveProviderApiKey(providerId, serialized);
-	} catch (error) {
-		ctx.ui.notify(`Could not write the API key: ${error instanceof Error ? error.message : String(error)}`, "error");
-		return;
-	}
-	ctx.ui.notify(next.mode === "none" ? `Removed the API key of "${providerId}".` : `Updated the API key of "${providerId}".`, "info");
-}
-
-const API_OPTIONS: Array<{ value: ProviderApi; label: string; description: string }> = [
-	{ value: "openai-completions", label: "OpenAI Chat Completions", description: 'api: "openai-completions" — most OpenAI-compatible servers' },
-	{ value: "openai-responses", label: "OpenAI Responses API", description: 'api: "openai-responses" — the newer /responses endpoint' },
-	{ value: "anthropic-messages", label: "Anthropic Messages", description: 'api: "anthropic-messages" — requires an Anthropic-style endpoint' },
-	{ value: "google-generative-ai", label: "Gemini (Google generative AI)", description: 'api: "google-generative-ai" — native Gemini format; baseUrl must include the version path (/v1beta)' },
-];
-
-// Switch a provider's api flavor in the models config, keeping everything else.
-async function changeProviderApi(ctx: CommandContext, providerId: string) {
-	let provider: any;
-	try {
-		provider = loadModelsConfig().providers?.[providerId];
-	} catch (error) {
-		ctx.ui.notify(`Could not read ${STORE_PATH}: ${error instanceof Error ? error.message : String(error)}`, "error");
-		return;
-	}
-	const current = typeof provider?.api === "string" ? (provider.api as ProviderApi) : undefined;
-	const options = API_OPTIONS.map((option) => ({
-		value: option.value,
-		label: option.label,
-		description: option.description,
-		suffix: option.value === current ? " • current" : undefined,
-	})).sort((a, b) => (a.value === current ? -1 : b.value === current ? 1 : 0));
-
-	const choice = await selectOne(ctx, `API flavor for ${providerId}`, options);
-	if (!choice || choice === current) return;
-
-	const saved = await mutateProvider(ctx, providerId, (p) => {
-		p.api = choice;
-		return true;
-	});
-	if (saved) ctx.ui.notify(`Changed "${providerId}" to ${choice}.`, "info");
-}
-
-// Change a provider's baseUrl, normalized the same way as at add time.
-async function changeProviderEndpoint(ctx: CommandContext, providerId: string) {
-	let provider: any;
-	try {
-		provider = loadModelsConfig().providers?.[providerId];
-	} catch (error) {
-		ctx.ui.notify(`Could not read ${STORE_PATH}: ${error instanceof Error ? error.message : String(error)}`, "error");
-		return;
-	}
-	const current = typeof provider?.baseUrl === "string" ? provider.baseUrl : "";
-	const api = typeof provider?.api === "string" ? (provider.api as ProviderApi) : "openai-completions";
-
-	const input = await panelInput(ctx,"Endpoint", current || "e.g. https://api.example.com/v1");
-	if (input === undefined) return;
-	const trimmed = input.trim();
-	if (!trimmed || trimmed === current) return;
-
-	let normalized: string;
-	try {
-		normalized = normalizeEndpoint(trimmed, api);
-	} catch (error) {
-		ctx.ui.notify(`Invalid endpoint: ${error instanceof Error ? error.message : String(error)}`, "error");
-		return;
-	}
-
-	const saved = await mutateProvider(ctx, providerId, (p) => {
-		p.baseUrl = normalized;
-		return true;
-	});
-	if (saved) ctx.ui.notify(`Endpoint for "${providerId}" set to ${normalized}.`, "info");
 }
 
 // Rename a provider's key in the models config, preserving its config and original
@@ -531,7 +452,7 @@ async function editModelOverride(ctx: CommandContext, model: any) {
 					const url = new URL(value.trim());
 					if (!["http:", "https:"].includes(url.protocol)) throw new Error("Use an http:// or https:// URL");
 					next.baseUrl = value.trim();
-				} catch (error) { ctx.ui.notify(`Invalid endpoint: ${String(error)}`, "warning"); }
+				} catch (error) { ctx.ui.notify(`Invalid endpoint: ${sanitizeErrorMessage(error)}`, "warning"); }
 			}
 		} else if (event.action === "api") {
 			const value = await selectOne(ctx, "API override", [{ value: "inherit", label: "Use provider API" }, ...API_OPTIONS]);
@@ -571,8 +492,6 @@ function diffStoredModel(model: any, info: ModelProbeInfo): string[] {
 	});
 }
 
-// One-line summary of a stored entry's current config, for the re-probe list.
-const storedModelSummary = describeStoredModel;
 
 async function reprobeProvider(ctx: CommandContext, providerId: string) {
 	let provider: any;
@@ -597,19 +516,22 @@ async function reprobeProvider(ctx: CommandContext, providerId: string) {
 	let probed;
 	try {
 		probed = await fetchModelMetadata([], {
-			baseUrl, api, apiKey: resolveApiKeyForProbe(apiKey.mode, apiKey.value),
+			baseUrl, api, apiKey: await resolveApiKeyForProbe(apiKey.mode, apiKey.value),
 			ollama: providerStyleOf(provider) === "ollama",
 		});
 	} catch (error) {
-		ctx.ui.notify("Probe failed: " + String(error), "error");
+		ctx.ui.notify("Probe failed: " + sanitizeErrorMessage(error), "error");
 		return;
 	}
 
 	const storedModels: any[] = Array.isArray(provider.models) ? provider.models : [];
 	const storedIds: string[] = [];
+	const storedById = new Map<string, any>();
 	for (const m of storedModels) {
 		const id = modelIdOf(m);
-		if (id) storedIds.push(id);
+		if (!id) continue;
+		storedIds.push(id);
+		storedById.set(id, m);
 	}
 	const storedSet = new Set(storedIds);
 	const probedSet = new Set(probed.ids);
@@ -624,7 +546,7 @@ async function reprobeProvider(ctx: CommandContext, providerId: string) {
 	const changeById = new Map<string, string[]>();
 	for (const id of overlapIds) {
 		const info = infoById.get(id);
-		const stored = storedModels.find((m) => modelIdOf(m) === id);
+		const stored = storedById.get(id);
 		if (!info || !stored) continue;
 		const changes = diffStoredModel(stored, info);
 		if (changes.length > 0) changeById.set(id, changes);
@@ -632,7 +554,7 @@ async function reprobeProvider(ctx: CommandContext, providerId: string) {
 
 	const items: ReviewItem[] = [];
 	for (const [id, changes] of changeById) {
-		const stored = storedModels.find((model) => modelIdOf(model) === id);
+		const stored = storedById.get(id);
 		const info = infoById.get(id)!;
 		items.push({
 			value: id, label: id, kind: "changed", operations: ["keep", "update", "remove"], initial: "keep", info, current: stored,
@@ -644,7 +566,7 @@ async function reprobeProvider(ctx: CommandContext, providerId: string) {
 		description: describeInfo(infoById.get(id)), details: probeDetails(infoById.get(id)), searchText: `${id} new`,
 	});
 	for (const id of unsupportedIds) {
-		const stored = storedModels.find((model) => modelIdOf(model) === id);
+		const stored = storedById.get(id);
 		items.push({
 			value: id, label: id, kind: "missing", operations: ["keep", "remove"], initial: "keep",
 			description: "Not returned by this discovery. Kept unless you explicitly remove it.", searchText: `${id} missing not returned`,
@@ -653,8 +575,8 @@ async function reprobeProvider(ctx: CommandContext, providerId: string) {
 	}
 	for (const id of storedIds) {
 		if (changeById.has(id) || !probedSet.has(id)) continue;
-		const stored = storedModels.find((model) => modelIdOf(model) === id);
-		items.push({ value: id, label: id, kind: "same", operations: ["keep", "remove"], initial: "keep", info: infoById.get(id), current: stored, description: storedModelSummary(stored) || "No changes", details: storedDetails(stored, provider) });
+		const stored = storedById.get(id);
+		items.push({ value: id, label: id, kind: "same", operations: ["keep", "remove"], initial: "keep", info: infoById.get(id), current: stored, description: describeStoredModel(stored) || "No changes", details: storedDetails(stored, provider) });
 	}
 
 	// Live check cache: Discover can rebuild `items` between passes, and a
@@ -664,7 +586,7 @@ async function reprobeProvider(ctx: CommandContext, providerId: string) {
 		actions: [{ id: "check", label: "Check models", key: "c" }],
 		onAction: async (action, state) => {
 			if (action !== "check") return;
-			await checkReviewItems(ctx, { baseUrl, api, apiKey: resolveApiKeyForProbe(apiKey.mode, apiKey.value) }, items, state, checks);
+			await checkReviewItems(ctx, { baseUrl, api, apiKey: await resolveApiKeyForProbe(apiKey.mode, apiKey.value) }, items, state, checks);
 		},
 	});
 	if (picked === null) return;
@@ -720,7 +642,7 @@ async function refreshModelMetadata(ctx: CommandContext, providerId: string, mod
 		const key = apiKeyFromProvider(providerId, provider);
 		const batch = await fetchModelMetadata([modelId], {
 			baseUrl: stored?.baseUrl ?? provider.baseUrl,
-			api, apiKey: resolveApiKeyForProbe(key.mode, key.value),
+			api, apiKey: await resolveApiKeyForProbe(key.mode, key.value),
 			ollama: providerStyleOf({ ...provider, api }) === "ollama",
 			catalogProviderId: managedProvider(providerId)?.modelsDevProviderId,
 			requireLiveCatalog: true,
@@ -747,7 +669,7 @@ async function refreshModelMetadata(ctx: CommandContext, providerId: string, mod
 		else if (checked && !changeCount) ctx.ui.notify(`"${modelId}": no metadata changes.`, "info");
 		return saved || (checked && !changeCount);
 	} catch (error) {
-		ctx.ui.notify(`Could not refresh "${modelId}": ${error instanceof Error ? error.message : String(error)}`, "warning");
+		ctx.ui.notify(`Could not refresh "${modelId}": ${sanitizeErrorMessage(error)}`, "warning");
 		return false;
 	}
 }
@@ -769,7 +691,7 @@ async function addModelsToProvider(ctx: CommandContext, providerId: string) {
 		metadata: {
 			baseUrl: provider.baseUrl, api: provider.api, ollama: style === "ollama",
 			catalogProviderId: managedProvider(providerId)?.modelsDevProviderId,
-			apiKey: resolveApiKeyForProbe(key.mode, key.value),
+			apiKey: await resolveApiKeyForProbe(key.mode, key.value),
 		},
 	});
 	if (!manual) return;

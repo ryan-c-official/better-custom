@@ -141,3 +141,16 @@
 - `model-probe`'s options do not expose a timeout: `MetadataContext`/`ModelMetadataOptions`/`ProbeResult` have no `timeoutMs` (only the internal `http.request` does), so the env var is the only lever. Re-check `metadata.d.ts` before trying to pass one.
 - Env accepts 50–120000 only, read at startup; `src/modelsdev-sync.ts` still caps the whole endpoint probe at `AbortSignal.timeout(45_000)`.
 - Verification (2026-12-18): `npm run check` passes. A local fake gateway delaying `/models` by 6 s reproduced the exact failure without the fix (`Probe timed out after 4s`) and synced 2 models with it. `index.ts` load left `PROBE_TIMEOUT_MS = 15000`; `MODEL_PROBE_TIMEOUT_MS=3000` overrode it to 3000. A scratch `PI_CODING_AGENT_DIR` boot of real `omp` against `https://adaption.nullroute.lol/v1` synced all 9 models, which the same path could not do before.
+
+## 2026-12-23 — Audit fixes, free-only sync, wizard polish (3.4.0)
+- Ctrl+S inside an inline editor commits the field then runs the action whose `key === "s"`; matching the raw key data against a plain-letter key never worked (`matchesKey` needs modifier 0).
+- `normalizeStoreIds` tracks rename targets: `custom.foo` + `custom-foo` no longer overwrite; the loser keeps its old id and appears in `skipped`.
+- Key store is 0600; `saveModelsConfig` compares the on-disk text with the text last loaded and throws when another session wrote first (callers already catch and notify).
+- `src/security.ts` (`sanitizeErrorMessage`, `sanitizeUrl`) is the one place error text is scrubbed before it reaches a toast.
+- `resolveApiKeyForProbe` is async now (`promisify(exec)`); every caller awaits it.
+- `ManagedProvider.freeOnly` + `setFreeOnly`; `isFree(id, info)` = id has `:free` OR cost known and 0/0. Endpoint `/models` rarely reports cost, so free-only there drops unknown-priced ids — intended.
+- `markEndpointManaged(providerId, ownedIds, freeOnly)` — third arg set by the add wizard's Model sync field; settings toggle action `freeonly` toggles it without re-running sync.
+- Add wizard: Display name (`provider.name`, shown in inspector) separate from Provider ID (slug). `promptProviderConnection` returns `sync` ("off" | "all" | "free").
+- Tests: `test/register.mjs` + `test/loader.mjs` stub `@earendil-works/pi-coding-agent` and fail `@oh-my-pi/*` so config loads outside a host; `PI_CODING_AGENT_DIR` must be set before dynamic import. `npm run check` ends with `node --import ./test/register.mjs --test test/`.
+- Gotcha: `npm run check ... | tail` hides the exit code; capture `EXIT=$?` from the full run when verifying.
+- `src/presets.ts` was dead (never imported) and is deleted; `AUTO_PROBE_PROFILE`/`GatewayProbeProfile` went with it.
