@@ -154,3 +154,9 @@
 - Tests: `test/register.mjs` + `test/loader.mjs` stub `@earendil-works/pi-coding-agent` and fail `@oh-my-pi/*` so config loads outside a host; `PI_CODING_AGENT_DIR` must be set before dynamic import. `npm run check` ends with `node --import ./test/register.mjs --test test/`.
 - Gotcha: `npm run check ... | tail` hides the exit code; capture `EXIT=$?` from the full run when verifying.
 - `src/presets.ts` was dead (never imported) and is deleted; `AUTO_PROBE_PROFILE`/`GatewayProbeProfile` went with it.
+
+## 2026-12-23 — Review follow-ups + live e2e (3.4.0)
+- `isFree` exported for testability; test covers `:free` id vs reported price.
+- README is English-only now; `README.zh-CN.md` deleted and removed from `package.json` files.
+- omp TUI e2e via tmux: command + settings + free-only toggle verified against live state file.
+- Reminder: boot sync of real omp agent dir added 27 models to freepi (real data change).

@@ -124,5 +124,12 @@ None.
   `Ctrl+K` users on a phone keyboard. Needs a human on a real device; not blocking.
 - Reminder for any future bump: re-run `omp plugin install <path>` after editing
   `package.json`, or `omp-plugins.lock.json` keeps reporting the previous version.
-- Remotes: `origin` is upstream and rejects pushes (403); push to `fork` with
-  `git push fork main`.
+- Remotes: `origin` is `ryan-c-official/better-custom`; `git push origin main` works.
+
+
+## 2026-12-23 — 3.4.0 review fixes, docs, live e2e
+- Follow-up commits: `939e1e6` (free-only tests, README for new wizard fields, hoisted key resolution), `a592984` (English-only README; `README.zh-CN.md` deleted).
+- `export const isFree(id, info)` is tested in `test/free.test.ts` (4 cases: `:free` beats price, zero price fallback, priced, unknown).
+- Live e2e in real omp TUI (tmux): `/custom-provider` list renders `sync` tags; freepi workspace opens; Settings shows "Model sync" line and "Free models only: Off"; toggle On wrote `freeOnly: true` to `custom-provider-sync.json`, toggle Off wrote `false`. Boot sync added 27 real models to freepi.
+- Not live-driven: add wizard's Display name / Model sync fields, `/model-sync`.
+- `npm run check` EXIT 0 (9 tests). omp + pi-bolt reinstalled from repo path at 3.4.0.
